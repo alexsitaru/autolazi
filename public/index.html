@@ -132,6 +132,7 @@ window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();installProm
 window.addEventListener("appinstalled",()=>{installPrompt=null;toast("AutoLaZi e pe telefon ✓");try{render()}catch(err){}});
 /* ---------- constante ---------- */
 const HAS_AI = !!(window.claude && window.claude.use);
+const aiOn = () => HAS_AI || storeMode==="supa";
 const DOC_STD = ["RCA","ITP","Rovinietă","CASCO","Revizie","Schimb ulei + filtre","Kit distribuție","Schimb anvelope"];
 const LUNI = ["ian.","feb.","mar.","apr.","mai","iun.","iul.","aug.","sep.","oct.","nov.","dec."];
 const DOC_BIZ = ["Verificare tahograf","Copie conformă / Licență transport","Atestat profesional șofer","Extinctor","Trusă medicală","Fișă medicală / Aviz psihologic"];
@@ -356,8 +357,8 @@ const plate=p=>`<span class="plate">${esc(p||"—")}</span>`;
 function render(){
   document.querySelectorAll("nav.tabs button").forEach(b=>b.classList.toggle("on",b.dataset.tab===ui.tab||(ui.tab==="vehicul"&&b.dataset.tab==="vehicule")));
   $("#planPill").textContent="Plan "+PLANS[state.plan].name;
-  $("#fab").style.display=(ui.tab==="termene"||ui.tab==="vehicule"||ui.tab==="vehicul")&&(HAS_AI||state.vehicles.length)?"":"none";
-  if(!HAS_AI){$("#fab").dataset.act="manual";$("#fab").textContent="➕ Document"}
+  $("#fab").style.display=(ui.tab==="termene"||ui.tab==="vehicule"||ui.tab==="vehicul")&&(aiOn()||state.vehicles.length)?"":"none";
+  if(aiOn()){$("#fab").dataset.act="scan";$("#fab").textContent="📷 Scanează"}else{$("#fab").dataset.act="manual";$("#fab").textContent="➕ Document"}
   document.querySelector("nav.tabs").style.display=storeMode==="anon"?"none":"";
   $("#planPill").style.display=storeMode==="anon"?"none":"";
   if(storeMode==="anon"){$("#fab").style.display="none";$("#app").innerHTML=vLogin();return}
@@ -442,8 +443,8 @@ function installBanner(){
 function vTermene(){
   const docs=allDocs();
   if(!state.vehicles.length) return `<div class="empty"><div class="big">🚗</div><h2>Niciun vehicul încă</h2>
-    <p class="muted">Adaugă prima mașină${HAS_AI?" sau scanează un talon / o poliță RCA și completăm automat":", apoi documentele ei (RCA, ITP, rovinietă…)"}.</p>
-    <div class="btns" style="justify-content:center"><button class="btn" data-act="addv">+ Adaugă vehicul</button>${HAS_AI?`<button class="btn sec" data-act="scan">📷 Scanează document</button>`:""}</div>
+    <p class="muted">Adaugă prima mașină${aiOn()?" sau scanează un talon / o poliță RCA și completăm automat":", apoi documentele ei (RCA, ITP, rovinietă…)"}.</p>
+    <div class="btns" style="justify-content:center"><button class="btn" data-act="addv">+ Adaugă vehicul</button>${aiOn()?`<button class="btn sec" data-act="scan">📷 Scanează document</button>`:""}</div>
     <p style="margin-top:22px"><button class="btn ghost" data-act="demo">Încarcă o flotă demo</button></p></div>`;
   const c={exp:0,urg:0,soon:0,ok:0};docs.forEach(x=>{if(c[x.st.lvl]!==undefined)c[x.st.lvl]++});
   const st=(k,l)=>`<div class="stat l-${k} ${ui.filter===k?"on":""}" data-act="filter" data-k="${k}"><b>${c[k]}</b><span>${l}</span></div>`;
@@ -482,7 +483,7 @@ function vVehicul(){
   <h2>Documente</h2>
   ${docs.map(x=>`<div class="item" data-act="editd" data-v="${v.id}" data-id="${x.d.id}"><div class="grow"><div class="t">${esc(x.d.type)}</div>
      <div class="s">${[x.d.expiry?"expiră "+fmt(x.d.expiry):"",x.d.expiryKm?"la "+nf(x.d.expiryKm)+" km":""].filter(Boolean).join(" · ")}${x.d.insurer?" · "+esc(x.d.insurer):""}${x.d.number?" · nr. "+esc(x.d.number):""}</div></div>${badge(x.st)}</div>`).join("")||`<div class="card muted">Niciun document.</div>`}
-  <div class="btns"><button class="btn" data-act="adddoc" data-v="${v.id}">+ Adaugă document</button>${HAS_AI?`<button class="btn sec" data-act="scan" data-v="${v.id}">📷 Scanează</button>`:""}</div>`;
+  <div class="btns"><button class="btn" data-act="adddoc" data-v="${v.id}">+ Adaugă document</button>${aiOn()?`<button class="btn sec" data-act="scan" data-v="${v.id}">📷 Scanează</button>`:""}</div>`;
 }
 
 function kmBox(v){
@@ -621,8 +622,9 @@ async function shrink(file){
 }
 async function runScan(){
   const btn=$("#scango"),msg=$("#scanmsg");
+  if(storeMode==="supa"&&sb&&sbUser){return runScanServer(btn,msg)}
   const sample=await getSample();
-  if(!sample){msg.textContent="Scanarea AI nu e disponibilă în această vizualizare. Deschide pagina din claude.ai sau completează manual.";return}
+  if(!sample){msg.textContent="Scanarea AI e disponibilă doar cu cont. Intră în cont sau completează manual.";return}
   try{const lim=await sample.limits();if(!lim||!lim.images){msg.textContent="Analiza imaginilor nu e disponibilă aici. Completează manual.";return}}catch(e){}
   btn.disabled=true;btn.innerHTML=`<span class="spin"></span> Citesc documentul…`;msg.textContent="";
   const prompt=`Citește acest document auto din România (poate fi: certificat de înmatriculare/talon, poliță RCA, poliță CASCO, dovadă ITP, rovinietă, licență/copie conformă, verificare tahograf, atestat șofer, alt document).
@@ -642,6 +644,22 @@ Dacă nu poți citi o valoare, pune null. Nu inventa date.`;
   }catch(e){
     btn.disabled=false;btn.textContent="✨ Încearcă din nou";if(!(e&&(e.code==="not_granted"||e.code==="rate_limited")))countScan(scanV?state.vehicles.find(x=>x.id===scanV):null);
     msg.textContent=e&&e.code==="rate_limited"?"Prea multe cereri — încearcă din nou peste un minut sau completează manual.":e&&e.code==="not_granted"?"Scanarea AI nu a fost permisă. Completează manual mai jos.":"Nu am putut citi documentul. Încearcă o poză mai clară sau apasă „Completează manual”.";
+  }
+}
+function blobToB64(b){return new Promise((res,rej)=>{const fr=new FileReader();fr.onload=()=>res(String(fr.result).split(",")[1]);fr.onerror=rej;fr.readAsDataURL(b)})}
+async function runScanServer(btn,msg){
+  btn.disabled=true;btn.innerHTML=`<span class="spin"></span> Citesc documentul…`;msg.textContent="";
+  const v=scanV?state.vehicles.find(x=>x.id===scanV):null;
+  try{
+    const image=await blobToB64(scanBlob);
+    const {data,error}=await sb.functions.invoke("autolazi-scan",{body:{image,mime:scanBlob.type||"image/jpeg",vehicleId:scanV||""}});
+    if(error){let j=null;try{j=await error.context.json()}catch(e){}throw Object.assign(new Error((j&&j.error)||error.message),{code:j&&j.code})}
+    closeSheet();applyScan((data&&data.result)||{});
+  }catch(e){
+    btn.disabled=false;btn.textContent="✨ Încearcă din nou";
+    if(e.code==="limita_luna"||e.code==="limita_vehicul"){msg.textContent=e.message+" Poți completa manual mai jos.";return}
+    countScan(v);
+    msg.textContent=/fetch|network|Failed/i.test(e.message)?"Nu mă pot conecta. Verifică internetul și încearcă din nou.":"Nu am putut citi documentul. Încearcă o poză mai clară (toată foaia, fără reflexii) sau apasă „Completează manual”.";
   }
 }
 function normPlate(p){return String(p||"").toUpperCase().replace(/[^A-Z0-9]/g,"")}
