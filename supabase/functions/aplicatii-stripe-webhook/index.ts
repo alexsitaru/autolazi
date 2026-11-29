@@ -149,7 +149,9 @@ Deno.serve(async (req) => {
   // factura + e-mail
   const email = s.customer_details?.email ?? s.customer_email ?? "";
   let inv: { series: string; number: string; link: string } | null = null;
-  if (OBLIO_EMAIL && OBLIO_SECRET) {
+  // facturi reale doar pentru plăți reale (în modul test Oblio nu emite nimic, decât dacă OBLIO_IN_TEST=1)
+  const facturez = !!event.livemode || Deno.env.get("OBLIO_IN_TEST") === "1";
+  if (OBLIO_EMAIL && OBLIO_SECRET && facturez) {
     try {
       inv = await emiteFactura({ ...row }, email);
       await sb.from("app_payments").update({ invoice_series: inv.series, invoice_number: inv.number, invoice_link: inv.link }).eq("stripe_session_id", s.id);
@@ -158,7 +160,7 @@ Deno.serve(async (req) => {
       await sb.from("app_payments").update({ invoice_error: String(e).slice(0, 500) }).eq("stripe_session_id", s.id);
     }
   } else {
-    await sb.from("app_payments").update({ invoice_error: "Oblio neconfigurat" }).eq("stripe_session_id", s.id);
+    await sb.from("app_payments").update({ invoice_error: facturez ? "Oblio neconfigurat" : "plată de test, fără factură" }).eq("stripe_session_id", s.id);
   }
   try { await trimiteMail(app, email, { ...row, valid_until: valid }, inv); } catch (e) { console.error("mail", String(e)); }
 
