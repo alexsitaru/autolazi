@@ -1,6 +1,7 @@
-// AutoLaZi – alerte zilnice pe e-mail
+// AutoLaZi – alerte zilnice pe e-mail + notificări pe telefon
 // Rulează în fiecare dimineață (pg_cron). Se poate testa fără trimitere: ?dry=1
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import webpush from "npm:web-push@3.6.7";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -123,6 +124,27 @@ async function sendEmail(to: string, subject: string, html: string) {
   if (!r.ok) throw new Error(`Resend ${r.status}: ${await r.text()}`);
 }
 
+const strip = (h: string) => h.replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+
+// trimite notificarea pe toate telefoanele unui cont; întoarce câte au primit
+// deno-lint-ignore no-explicit-any
+async function pushToUser(sb: any, userId: string, title: string, body: string): Promise<number> {
+  const { data: subs } = await sb.from("autolazi_push_subs").select("endpoint, p256dh, auth").eq("user_id", userId);
+  let ok = 0;
+  for (const s of subs ?? []) {
+    try {
+      await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
+        JSON.stringify({ title, body, url: APP_URL }), { TTL: 60 * 60 * 24 });
+      ok++;
+    } catch (e) {
+      // deno-lint-ignore no-explicit-any
+      const code = (e as any)?.statusCode;
+      if (code === 404 || code === 410) await sb.from("autolazi_push_subs").delete().eq("endpoint", s.endpoint);
+    }
+  }
+  return ok;
+}
+
 Deno.serve(async (req) => {
   const sb = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false } });
 
@@ -133,6 +155,21 @@ Deno.serve(async (req) => {
   }
 
   const url = new URL(req.url);
+
+  // cheile pentru notificări
+  const { data: vapid } = await sb.rpc("_autolazi_vapid");
+  const pushOn = !!(vapid?.pub && vapid?.priv);
+  if (pushOn) webpush.setVapidDetails("mailto:alerte@aplicatii-utile.ro", vapid.pub, vapid.priv);
+
+  // notificare de test pe toate telefoanele înscrise: ?pushtest=1
+  if (url.searchParams.get("pushtest") === "1") {
+    const { data: users } = await sb.from("autolazi_push_subs").select("user_id");
+    let n = 0;
+    for (const uid of new Set((users ?? []).map((u: { user_id: string }) => u.user_id))) {
+      n += await pushToUser(sb, uid as string, "AutoLaZi", "✅ Notificările merg! Așa vei primi alertele pentru mașini.");
+    }
+    return new Response(JSON.stringify({ pushtest: n }), { headers: { "Content-Type": "application/json" } });
+  }
 
   // e-mail de test, cu alerte de exemplu: ?test=adresa@exemplu.ro
   const testTo = url.searchParams.get("test");
@@ -200,13 +237,25 @@ Deno.serve(async (req) => {
         : `AutoLaZi: ${n} ${n === 1 ? "termen se apropie" : "termene se apropie"}`;
 
       if (dry) { report.push({ to: b.to, subject, items: fresh.map(i => i.key) }); continue; }
+
+      // notificare pe telefon (doar pentru contul administratorului)
+      let pushed = 0;
+      if (!b.driver && pushOn) {
+        const first = strip(fresh[0].text);
+        const body = n === 1 ? first : `${first} (+${n - 1} ${n - 1 === 1 ? "alt termen" : "alte termene"})`;
+        pushed = await pushToUser(sb, row.user_id, subject, body);
+      }
+      let mailed = false;
       try {
         await sendEmail(b.to, subject, emailHtml(company, fresh, b.driver));
-        await sb.from("autolazi_alert_log").upsert(fresh.map(i => ({ user_id: row.user_id, alert_key: i.key, recipient: b.to })));
+        mailed = true;
         sent++;
       } catch (e) {
         failed++;
         report.push({ to: b.to, error: String(e) });
+      }
+      if (mailed || pushed > 0) {
+        await sb.from("autolazi_alert_log").upsert(fresh.map(i => ({ user_id: row.user_id, alert_key: i.key, recipient: b.to })));
       }
     }
   }

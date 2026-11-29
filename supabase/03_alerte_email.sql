@@ -32,3 +32,7 @@ revoke all on function public._autolazi_verifica() from public, anon, authentica
 --   url := 'https://ukyrcbgwecsgnkuheidz.supabase.co/functions/v1/autolazi-alerte',
 --   headers := jsonb_build_object('Content-Type','application/json','x-cron-token', public._autolazi_cron_token()),
 --   body := '{}'::jsonb, timeout_milliseconds := 60000) $$);
+
+-- ===== Notificări pe telefon (APLICAT de Claude, 29.11.2026) =====
+-- Chei VAPID în Vault: autolazi_vapid_private, autolazi_vapid_public (citite prin _autolazi_vapid(), doar service_role)
+-- Tabel autolazi_push_subs(endpoint pk, user_id, p256dh, auth, device, created_at), RLS: fiecare își vede/șterge doar abonamentele lui.

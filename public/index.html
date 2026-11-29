@@ -210,6 +210,7 @@ function docTypes(){return PLANS[state.plan].biz?DOC_STD.concat(DOC_BIZ):DOC_STD
 let saveTimer=null, writing=false, again=false;
 /* ---------- cont (Supabase) ---------- */
 const SUPA_URL="https://ukyrcbgwecsgnkuheidz.supabase.co";
+const VAPID_PUB="BPMgVBRt0Lk4sqJ9tzD_BraN6quiwBBkPWYhZ3y2kz2ubgSIrWolYqGMfzRnbP-_Yn3uMzpLtOZkiV7-XV5hano";
 const SUPA_KEY="sb_publishable_k6327JR6f2rKWwf7gwsucA_TDZPy68U";
 let sb=null, sbUser=null, offlineWarned=false;
 const cacheKey=()=>"autolazi_cloud_"+(sbUser?sbUser.id:"");
@@ -364,9 +365,53 @@ function render(){
   const banner=(storeMode==="local"||storeMode==="memory")?`<div class="note warn" style="margin-top:12px">🧪 <b>Versiune de test.</b> Datele rămân doar pe acest telefon / browser. ${storeMode==="memory"?"Browserul nu permite salvarea — datele se pierd la închidere.":"Fă din când în când „Copiază backup” din Setări."}${sb?`<div style="margin-top:8px"><button class="btn sec" data-act="gotologin">Fă-ți cont gratuit și păstrează datele</button></div>`:""}</div>`:"";
   const offBanner=storeMode==="offline"?`<div class="note warn" style="margin-top:12px">📴 <b>Fără internet.</b> Vezi ultima versiune salvată pe telefon. Modificările nu se salvează până revine conexiunea.</div>`:"";
   const f0={termene:vTermene,vehicule:vVehicule,vehicul:vVehicul,alerte:vAlerte,setari:vSetari}[ui.tab]||vTermene;
+  setTimeout(()=>{if(ui.tab==="alerte")refreshPushBox()},0);
   $("#app").innerHTML=offBanner+banner+(ui.tab==="termene"&&!HAS_AI?installBanner():"")+f0();
 }
 
+/* ---------- notificări pe telefon ---------- */
+function b64u(s){const p="=".repeat((4-s.length%4)%4);const b=atob((s+p).replace(/-/g,"+").replace(/_/g,"/"));return Uint8Array.from(b,c=>c.charCodeAt(0))}
+function pushSupported(){return "serviceWorker" in navigator&&"PushManager" in window&&"Notification" in window}
+async function pushReg(){try{return await navigator.serviceWorker.getRegistration()||await navigator.serviceWorker.register("/sw.js")}catch(e){return null}}
+async function refreshPushBox(){
+  const el=$("#pushbox");if(!el)return;
+  const ios=/iPhone|iPad|iPod/i.test(navigator.userAgent);
+  let html="";
+  if(!pushSupported()){
+    html=ios?`<b>🔔 Notificări pe telefon</b><br><span class="small">Pe iPhone, pune întâi aplicația pe ecranul principal (Safari → Partajează ⬆️ → „Adaugă pe ecranul principal”), deschide-o de acolo și revino aici.</span>`
+            :`<b>🔔 Notificări pe telefon</b><br><span class="small">Browserul acesta nu suportă notificări. Încearcă din Chrome. Alertele pe e-mail merg oricum.</span>`;
+  }else if(Notification.permission==="denied"){
+    html=`<b>🔔 Notificările sunt blocate</b><br><span class="small">Le-ai refuzat mai devreme. Activează-le din setările browserului (iconița 🔒 de lângă adresă → Notificări → Permite), apoi revino aici.</span>`;
+  }else{
+    const reg=await pushReg();const sub=reg?await reg.pushManager.getSubscription():null;
+    html=sub?`<div class="row"><div class="grow"><b>🔔 Notificări pornite</b><br><span class="small muted">Pe acest telefon primești alertele și ca notificare.</span></div><button class="btn sec" data-act="pushoff">Oprește</button></div>`
+           :`<b>🔔 Notificări pe acest telefon</b><br><span class="small muted">Primești alertele și ca notificare, nu doar pe e-mail.</span><div style="margin-top:8px"><button class="btn" data-act="pushon">Pornește notificările</button></div>`;
+  }
+  el.innerHTML=html;
+}
+async function pushOn(){
+  if(!pushSupported()||!sbUser){refreshPushBox();return}
+  try{
+    const perm=await Notification.requestPermission();
+    if(perm!=="granted"){toast("Notificările nu au fost permise.");refreshPushBox();return}
+    const reg=await pushReg();if(!reg)throw new Error("fără service worker");
+    await navigator.serviceWorker.ready;
+    let sub=await reg.pushManager.getSubscription();
+    if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(VAPID_PUB)});
+    const j=sub.toJSON();
+    const {error}=await sb.from("autolazi_push_subs").upsert({endpoint:j.endpoint,user_id:sbUser.id,p256dh:j.keys.p256dh,auth:j.keys.auth,device:navigator.userAgent.slice(0,150)});
+    if(error)throw error;
+    try{reg.showNotification("AutoLaZi",{body:"✅ Notificările sunt pornite pe acest telefon.",icon:"/icon-192.png"})}catch(e){}
+    toast("Notificări pornite ✓");
+  }catch(e){toast("Nu am putut porni notificările: "+((e&&e.message)||e))}
+  refreshPushBox();
+}
+async function pushOff(){
+  try{const reg=await pushReg();const sub=reg?await reg.pushManager.getSubscription():null;
+    if(sub){await sb.from("autolazi_push_subs").delete().eq("endpoint",sub.endpoint);await sub.unsubscribe()}
+    toast("Notificări oprite pe acest telefon")}catch(e){}
+  refreshPushBox();
+}
 function vLogin(){
   return `<div style="text-align:center;margin:22px 0 6px"><img src="/icon-192.png" alt="" style="width:72px;height:72px;border-radius:18px"></div>
   <div class="card">
@@ -475,11 +520,12 @@ function vAlerte(){
     <div class="chips">${[60,30,14,7,3,2,1].map(n=>`<button class="chip ${s.thresholds.includes(n)?"on":""}" data-act="th" data-n="${n}">${n} ${n===1?"zi":"zile"}</button>`).join("")}</div>
     <div class="note" style="margin-top:14px">📲 <b>Notificări pe telefon + e-mail</b> — incluse, pentru toate alertele.</div>
     <label class="f"><span>E-mail pentru alerte (administrator / contabilă)</span><input type="email" id="contact" value="${esc(s.contact)}" placeholder="${esc((sbUser&&sbUser.email)||"nume@firma.ro")}"><span class="small muted" style="display:block;margin-top:4px">Dacă lași gol, alertele vin pe e-mailul contului.</span></label>
+    ${storeMode==="supa"?`<div class="card" id="pushbox" style="background:#f7fafc"><span class="small muted">Se verifică notificările pe acest telefon…</span></div>`:""}
     <div class="note">📱 <b>Pe iPhone</b> notificările vin doar dacă aplicația e adăugată pe ecranul principal (din Safari: Partajează ⬆️ → „Adaugă pe ecranul principal”) și ai apăsat „Permite”. Altfel primești doar e-mailul.</div>
     <div class="small muted">Șoferii primesc notificări doar dacă bifezi asta la vehicul (opțional).</div>
   </div>
   <h2>Ce se va trimite în următoarele 30 de zile (${items.length})</h2>
-  <div class="note">${storeMode==="supa"?"✅ E-mailurile pleacă automat în fiecare dimineață, un singur e-mail cu tot ce se apropie. Notificările pe telefon vin în curând.":"Fără cont nu se trimite nimic. Fă-ți cont gratuit ca să primești alertele pe e-mail."}</div>
+  <div class="note">${storeMode==="supa"?"✅ E-mailurile pleacă automat în fiecare dimineață, un singur e-mail cu tot ce se apropie. Pornește mai jos și notificările pe telefon.":"Fără cont nu se trimite nimic. Fă-ți cont gratuit ca să primești alertele pe e-mail."}</div>
   ${items.map((x,i)=>{lastMsgs.push(x.text);return `<div class="card"><div class="row"><div class="grow"><b>${fmt(x.sd)}</b> · ${esc(x.to)} <span class="muted small">(${esc(x.why)})</span></div><button class="btn ghost small" data-act="copymsg" data-i="${i}">Copiază</button></div>
     <div class="msg">${esc(x.text)}</div></div>`}).join("")||`<div class="card muted">Nicio alertă programată în următoarele 30 de zile.</div>`}`;
 }
@@ -671,6 +717,8 @@ document.addEventListener("click",async e=>{
     case "copymsg":copy(lastMsgs[+el.dataset.i]||"");break;
     case "install":if(installPrompt){const ip=installPrompt;installPrompt=null;try{ip.prompt();await ip.userChoice}catch(e){}render()}break;
     case "noinstall":try{localStorage.setItem("autolazi_noinstall","1")}catch(e){}render();break;
+    case "pushon":pushOn();break;
+    case "pushoff":pushOff();break;
     case "plan":if(storeMode==="supa"||storeMode==="offline"){toast("Planurile plătite se activează în curând. Acum ai acces complet gratuit.");break}state.plan=el.dataset.k;save();render();break;
     case "signup":{const v=loginVals();if(!v.email||v.pass.length<6){loginMsg("Scrie e-mailul și o parolă de minim 6 caractere.");break}
       loginMsg("Se creează contul…",true);
