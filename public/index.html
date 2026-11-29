@@ -474,12 +474,12 @@ function vAlerte(){
     <div class="small muted" style="margin-bottom:6px">Trimite alertă cu atâtea zile înainte de expirare:</div>
     <div class="chips">${[60,30,14,7,3,2,1].map(n=>`<button class="chip ${s.thresholds.includes(n)?"on":""}" data-act="th" data-n="${n}">${n} ${n===1?"zi":"zile"}</button>`).join("")}</div>
     <div class="note" style="margin-top:14px">📲 <b>Notificări pe telefon + e-mail</b> — incluse, pentru toate alertele.</div>
-    <label class="f"><span>E-mail pentru alerte (administrator / contabilă)</span><input type="email" id="contact" value="${esc(s.contact)}" placeholder="nume@firma.ro"></label>
+    <label class="f"><span>E-mail pentru alerte (administrator / contabilă)</span><input type="email" id="contact" value="${esc(s.contact)}" placeholder="${esc((sbUser&&sbUser.email)||"nume@firma.ro")}"><span class="small muted" style="display:block;margin-top:4px">Dacă lași gol, alertele vin pe e-mailul contului.</span></label>
     <div class="note">📱 <b>Pe iPhone</b> notificările vin doar dacă aplicația e adăugată pe ecranul principal (din Safari: Partajează ⬆️ → „Adaugă pe ecranul principal”) și ai apăsat „Permite”. Altfel primești doar e-mailul.</div>
     <div class="small muted">Șoferii primesc notificări doar dacă bifezi asta la vehicul (opțional).</div>
   </div>
   <h2>Ce se va trimite în următoarele 30 de zile (${items.length})</h2>
-  <div class="note">În prototip mesajele nu pleacă efectiv — vezi exact ce ar primi clientul. Trimiterea reală vine în versiunea construită.</div>
+  <div class="note">${storeMode==="supa"?"✅ E-mailurile pleacă automat în fiecare dimineață, un singur e-mail cu tot ce se apropie. Notificările pe telefon vin în curând.":"Fără cont nu se trimite nimic. Fă-ți cont gratuit ca să primești alertele pe e-mail."}</div>
   ${items.map((x,i)=>{lastMsgs.push(x.text);return `<div class="card"><div class="row"><div class="grow"><b>${fmt(x.sd)}</b> · ${esc(x.to)} <span class="muted small">(${esc(x.why)})</span></div><button class="btn ghost small" data-act="copymsg" data-i="${i}">Copiază</button></div>
     <div class="msg">${esc(x.text)}</div></div>`}).join("")||`<div class="card muted">Nicio alertă programată în următoarele 30 de zile.</div>`}`;
 }
