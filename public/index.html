@@ -213,7 +213,7 @@ let saveTimer=null, writing=false, again=false;
 const SUPA_URL="https://ukyrcbgwecsgnkuheidz.supabase.co";
 const VAPID_PUB="BPMgVBRt0Lk4sqJ9tzD_BraN6quiwBBkPWYhZ3y2kz2ubgSIrWolYqGMfzRnbP-_Yn3uMzpLtOZkiV7-XV5hano";
 const SUPA_KEY="sb_publishable_k6327JR6f2rKWwf7gwsucA_TDZPy68U";
-let sb=null, sbUser=null, offlineWarned=false;
+let sb=null, sbUser=null, offlineWarned=false, sbSub={};
 const cacheKey=()=>"autolazi_cloud_"+(sbUser?sbUser.id:"");
 function cacheCloud(){try{if(sbUser)localStorage.setItem(cacheKey(),JSON.stringify(state))}catch(e){}}
 function save(){
@@ -302,8 +302,9 @@ async function enterCloud(user){
       if(moved){try{localStorage.removeItem("alertaflota")}catch(e){};toast("Am mutat în cont mașinile din versiunea de test ✓")}
     }
     state.plan=PLANS[plan]?plan:"free";
+    try{const ab=await sb.rpc("autolazi_abonamentul_meu");sbSub=(ab&&!ab.error&&ab.data)||{}}catch(e){sbSub={}}
     try{localStorage.removeItem("autolazi_local")}catch(e){}
-    cacheCloud();ui.tab="termene";render();
+    cacheCloud();ui.tab="termene";render();checkPayReturn();
   }catch(e){
     // fără internet: arătăm ultima copie salvată pe telefon
     const em=String((e&&(e.message||e.error_description))||e||"");
@@ -412,6 +413,41 @@ async function pushOff(){
     if(sub){await sb.from("autolazi_push_subs").delete().eq("endpoint",sub.endpoint);await sub.unsubscribe()}
     toast("Notificări oprite pe acest telefon")}catch(e){}
   refreshPushBox();
+}
+function buySheet(plan,period){
+  const p=PLANS[plan],b=state.settings.billing||{};
+  const price=period==="an"?p.py.replace("sau ",""):p.pm;
+  openSheet("Cumpără "+p.name,`<form id="payf"><input type="hidden" name="plan" value="${plan}"><input type="hidden" name="period" value="${period}">
+    <div class="note"><b>${esc(p.name)}</b> · ${period==="an"?"1 an":"1 lună"} · <b>${esc(price)}</b><br><span class="small">Plată unică, fără reînnoire automată.</span></div>
+    <div class="small muted" style="margin-bottom:6px">Date pentru factură</div>
+    <div class="chips" style="margin-bottom:12px"><label class="chip"><input type="radio" name="tip" value="pf" ${b.tip!=="pj"?"checked":""}> Persoană fizică</label><label class="chip"><input type="radio" name="tip" value="pj" ${b.tip==="pj"?"checked":""}> Firmă</label></div>
+    <label class="f"><span>Nume și prenume / Denumirea firmei *</span><input type="text" name="nume" required value="${esc(b.nume||state.settings.company||"")}"></label>
+    <label class="f"><span>CUI (doar pentru firmă)</span><input type="text" name="cui" value="${esc(b.cui||"")}" placeholder="ex: 12345678 sau RO12345678"></label>
+    <div class="grid2"><label class="f"><span>Județ</span><input type="text" name="judet" value="${esc(b.judet||"")}"></label><label class="f"><span>Oraș</span><input type="text" name="oras" value="${esc(b.oras||"")}"></label></div>
+    <label class="f"><span>Adresă</span><input type="text" name="adresa" value="${esc(b.adresa||"")}"></label>
+    <button class="btn full" type="submit" id="paybtn">Plătește cu cardul</button>
+    <div id="paymsg" class="small" style="margin-top:8px;color:var(--exp)"></div></form>`);
+}
+async function startPay(f){
+  const g=k=>String(f.get(k)||"").trim();
+  const billing={tip:g("tip")||"pf",nume:g("nume"),cui:g("cui"),judet:g("judet"),oras:g("oras"),adresa:g("adresa")};
+  if(billing.tip==="pj"&&!billing.cui){$("#paymsg").textContent="Completează CUI-ul firmei.";return}
+  state.settings.billing=billing;save();
+  const btn=$("#paybtn");btn.disabled=true;btn.innerHTML=`<span class="spin"></span> Te ducem la plată…`;
+  try{
+    const {data,error}=await sb.functions.invoke("autolazi-plata",{body:{plan:g("plan"),period:g("period"),billing}});
+    if(error){let j=null;try{j=await error.context.json()}catch(e){}throw new Error((j&&j.error)||error.message)}
+    if(data&&data.url){location.href=data.url;return}
+    throw new Error("Nu am primit linkul de plată.");
+  }catch(e){btn.disabled=false;btn.textContent="Plătește cu cardul";$("#paymsg").textContent=e.message||String(e)}
+}
+function checkPayReturn(){
+  try{const q=new URLSearchParams(location.search);const v=q.get("plata");if(!v)return;
+    history.replaceState(null,"",location.pathname);
+    if(v==="ok"){toast("✅ Plata a fost primită. Abonamentul se activează în câteva secunde; factura vine pe e-mail.");
+      setTimeout(async()=>{if(sb&&sbUser){try{const pr=await sb.rpc("autolazi_planul_meu");if(pr.data&&PLANS[pr.data]){state.plan=pr.data}const ab=await sb.rpc("autolazi_abonamentul_meu");sbSub=ab.data||{}}catch(e){}render()}},5000)}
+    else toast("Plata a fost anulată. Nu s-a retras niciun ban.");
+  }catch(e){}
 }
 function vLogin(){
   return `<div style="text-align:center;margin:22px 0 6px"><img src="/icon-192.png" alt="" style="width:72px;height:72px;border-radius:18px"></div>
@@ -535,12 +571,16 @@ let lastMsgs=[];
 function vSetari(){
   const acct=storeMode==="supa"&&sbUser?`<h2>Contul tău</h2><div class="card"><div class="row"><div class="grow small">Intrat ca <b>${esc(sbUser.email||"")}</b></div><button class="btn sec" data-act="logout">Ieși din cont</button></div></div>`:"";
   const modeTxt={supa:"✅ Datele sunt salvate în contul tău și le vezi pe orice telefon sau calculator.",offline:"📴 Fără internet: vezi ultima copie salvată pe telefon.",cloud:"✅ Datele se salvează în contul tău Claude și le regăsești pe orice dispozitiv.",local:"Versiune de test: datele se salvează doar în acest browser, pe acest dispozitiv. Conturile cu sincronizare vin în versiunea următoare.",memory:"⚠️ Datele NU se salvează — se pierd la închiderea paginii."}[storeMode];
+  const supa=storeMode==="supa";
+  const subTxt=supa&&sbSub&&sbSub.valid_until?`<div class="note">✅ Ai <b>${esc(PLANS[sbSub.plan]?PLANS[sbSub.plan].name:sbSub.plan)}</b> plătit până pe <b>${fmt(new Date(sbSub.valid_until))}</b>.${new Date(sbSub.valid_until)<new Date()?" (expirat)":""}</div>`:"";
   return `${acct}<h2>Planuri și prețuri</h2>
-  <div class="card"><div class="small muted" style="margin-bottom:8px">${storeMode==="supa"?"Planul tău e marcat cu ✓. În perioada de test ai acces complet, gratuit. Plata online vine în curând.":"În versiunea de test poți încerca orice plan gratuit — apasă pe unul ca să vezi ce primește:"}</div>
-    ${Object.entries(PLANS).map(([k,p])=>`<div class="item plan" data-act="plan" data-k="${k}" style="${state.plan===k?"border-color:var(--brand2);border-width:2px":""}">
+  <div class="card">${subTxt}<div class="small muted" style="margin-bottom:8px">${supa?(sbSub&&sbSub.valid_until?"Poți prelungi sau schimba planul oricând. Plata e unică, fără abonament automat: alegi tu când reînnoiești.":"În perioada de test ai acces complet, gratuit. Poți cumpăra deja un plan; plata e unică, fără reînnoire automată."):"În versiunea de test poți încerca orice plan gratuit — apasă pe unul ca să vezi ce primește:"}</div>
+    ${Object.entries(PLANS).map(([k,p])=>`<div class="item plan" ${supa?"":`data-act="plan" data-k="${k}"`} style="${state.plan===k?"border-color:var(--brand2);border-width:2px;":""}${supa?"cursor:default":""}">
       <div class="grow"><div class="row" style="align-items:baseline"><div class="t grow">${p.name}</div><div style="text-align:right"><b>${p.pm}</b>${p.py?`<div class="small muted">${p.py}</div>`:""}</div></div>
-      <div class="s">${esc(p.desc)}</div></div>${state.plan===k?"<b style='color:var(--brand2)'>✓</b>":""}</div>`).join("")}
-    <div class="small muted">Prețuri finale, cu plata pe lună sau pe an, la lansarea oficială.</div>
+      <div class="s">${esc(p.desc)}</div>
+      ${supa&&k!=="free"?`<div class="btns" style="margin-top:8px"><button class="btn sec" data-act="buy" data-k="${k}" data-p="luna">1 lună · ${p.pm.replace("/lună","")}</button><button class="btn" data-act="buy" data-k="${k}" data-p="an">1 an · ${p.py.replace("sau ","").replace("/an","")}</button></div>`:""}
+      </div>${state.plan===k?"<b style='color:var(--brand2)'>✓</b>":""}</div>`).join("")}
+    ${supa?`<div class="small muted">Plata se face cu cardul, prin Stripe. Primești factura pe e-mail. ASE FOOTBALL MANAGEMENT SRL nu e plătitoare de TVA.</div>`:""}
   </div>
   <h2>Firmă</h2>
   <div class="card"><label class="f" style="margin:0"><span>Numele firmei (apare în mesaje)</span><input type="text" id="company" value="${esc(state.settings.company)}" placeholder="ex: Trans Express SRL"></label></div>
@@ -737,6 +777,7 @@ document.addEventListener("click",async e=>{
     case "noinstall":try{localStorage.setItem("autolazi_noinstall","1")}catch(e){}render();break;
     case "pushon":pushOn();break;
     case "pushoff":pushOff();break;
+    case "buy":if(storeMode!=="supa"){toast("Intră în cont ca să cumperi un plan.");break}buySheet(el.dataset.k,el.dataset.p);break;
     case "plan":if(storeMode==="supa"||storeMode==="offline"){toast("Planurile plătite se activează în curând. Acum ai acces complet gratuit.");break}state.plan=el.dataset.k;save();render();break;
     case "signup":{const v=loginVals();if(!v.email||v.pass.length<6){loginMsg("Scrie e-mailul și o parolă de minim 6 caractere.");break}
       loginMsg("Se creează contul…",true);
@@ -794,6 +835,7 @@ document.addEventListener("submit",e=>{
     if(error){loginMsg(trRo(error.message));return}await enterCloud(data.user)})();return}
   if(e.target.id==="newpassf"){(async()=>{const {error}=await sb.auth.updateUser({password:g("p")});
     if(error){toast(trRo(error.message));return}closeSheet();toast("Parola a fost schimbată ✓")})();return}
+  if(e.target.id==="payf"){startPay(new FormData(e.target));return}
   if(e.target.id==="impf"){try{const j=JSON.parse(g("j"));if(!Array.isArray(j.vehicles))throw 0;state=Object.assign(blank(),j);save();closeSheet();ui.tab="termene";render();toast("Import reușit")}catch(err){toast("Textul nu e un backup valid")}}
 });
 const _render=render;render=function(){lastMsgs=[];_render()};

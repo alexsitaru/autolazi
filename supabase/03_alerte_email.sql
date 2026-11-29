@@ -36,3 +36,11 @@ revoke all on function public._autolazi_verifica() from public, anon, authentica
 -- ===== Notificări pe telefon (APLICAT de Claude, 29.11.2026) =====
 -- Chei VAPID în Vault: autolazi_vapid_private, autolazi_vapid_public (citite prin _autolazi_vapid(), doar service_role)
 -- Tabel autolazi_push_subs(endpoint pk, user_id, p256dh, auth, device, created_at), RLS: fiecare își vede/șterge doar abonamentele lui.
+
+-- ===== Scanare AI + plăți (APLICAT de Claude, 30.11.2026) =====
+-- autolazi_scan_log: jurnal scanări (limite 100/lună/cont, 17/an/mașină, verificate pe server)
+-- app_payments: o linie pe plată Stripe (comun pentru toate aplicațiile), cu factura Oblio
+-- _app_prelungeste(user, app, plan, perioada): prelungește abonamentul în app_subscriptions
+-- autolazi_abonamentul_meu(): planul plătit și data expirării, pentru aplicație
+-- Vault: stripe_webhook_secret_test (sandbox) / stripe_webhook_secret_live (de adăugat la trecerea pe live)
+-- Funcții: autolazi-scan, autolazi-plata, aplicatii-stripe-webhook
