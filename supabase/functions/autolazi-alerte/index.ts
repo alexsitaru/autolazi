@@ -133,6 +133,24 @@ Deno.serve(async (req) => {
   }
 
   const url = new URL(req.url);
+
+  // e-mail de test, cu alerte de exemplu: ?test=adresa@exemplu.ro
+  const testTo = url.searchParams.get("test");
+  if (testTo) {
+    const t = todayRo();
+    const sample: Item[] = [
+      { key: "t1", vehicleId: "", urgent: true, text: `<b>RCA</b> – B 123 ABC expiră pe <b>${fmt(addDays(t, 7))}</b> (în 7 zile).` },
+      { key: "t2", vehicleId: "", urgent: true, text: `<b>ITP</b> – B 123 ABC expiră pe <b>${fmt(addDays(t, 2))}</b> (în 2 zile).` },
+      { key: "t3", vehicleId: "", urgent: false, text: `🔧 <b>Kit distribuție</b> – B 123 ABC e estimat(ă) luna aceasta: acum ~118.400 km, prag 120.000 km. Verifică kilometrajul la bord.` },
+    ];
+    try {
+      await sendEmail(testTo, "⚠️ AutoLaZi: e-mail de test (exemplu de alertă)", emailHtml("", sample, false));
+      return new Response(JSON.stringify({ test: "trimis", to: testTo }), { headers: { "Content-Type": "application/json" } });
+    } catch (e) {
+      return new Response(JSON.stringify({ test: "eroare", error: String(e) }), { status: 500 });
+    }
+  }
+
   const dry = url.searchParams.get("dry") === "1";
   const dateParam = url.searchParams.get("date"); // doar pentru test: YYYY-MM-DD
   const t0 = (dry && pd(dateParam ?? "")) || todayRo();
