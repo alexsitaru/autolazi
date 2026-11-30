@@ -604,23 +604,61 @@ function vehicleForm(v){
     ${v.id?`<button class="btn danger full" type="button" data-act="delv" data-id="${v.id}" style="margin-top:8px">Șterge vehiculul</button>`:""}
   </form>`);
 }
+// întreținere: intervale implicite (le poate schimba omul)
+const MAINT={"Schimb ulei + filtre":{km:15000,luni:12},"Revizie":{km:15000,luni:12},"Kit distribuție":{km:90000,luni:60}};
+const DOC_FIRMA_EMITENT=/RCA|CASCO|Rovinietă/;
+function addMonths(dt,n){const x=new Date(dt);const day=x.getDate();x.setDate(1);x.setMonth(x.getMonth()+n);x.setDate(Math.min(day,new Date(x.getFullYear(),x.getMonth()+1,0).getDate()));return x}
+function docFields(type,d,v){
+  d=d||{};
+  if(MAINT[type]){
+    const m=MAINT[type],k=v?kmInfo(v):null;
+    const iKm=d.intervalKm||m.km,iL=d.intervalMonths||m.luni;
+    const lastKm=d.lastKm!==undefined&&d.lastKm!==""?d.lastKm:(d.expiryKm?Number(d.expiryKm)-iKm:(k&&k.est?Math.round(k.est):""));
+    return `<div class="grid2"><label class="f"><span>Data ultimului schimb</span><input type="date" name="lastDate" value="${esc(d.lastDate||iso(today()))}"></label>
+      <label class="f"><span>Km la ultimul schimb</span><input type="number" inputmode="numeric" name="lastKm" value="${esc(lastKm)}"></label></div>
+      <div class="grid2"><label class="f"><span>Următorul după (km)</span><input type="number" inputmode="numeric" name="intervalKm" value="${esc(iKm)}"></label>
+      <label class="f"><span>sau după (luni)</span><input type="number" inputmode="numeric" name="intervalMonths" value="${esc(iL)}"></label></div>
+      <div class="note" id="dfprev" style="margin-bottom:12px"></div>
+      <label class="f"><span>Notă (service, ce s-a schimbat)</span><input type="text" name="note" value="${esc(d.note)}"></label>`;
+  }
+  if(/anvelope/i.test(type)){
+    return `<label class="f"><span>Data următorului schimb</span><input type="date" name="expiry" value="${esc(d.expiry)}"></label>
+      <label class="f"><span>Notă (ex: montare iarnă, depozitate la service)</span><input type="text" name="note" value="${esc(d.note)}"></label>`;
+  }
+  return `<label class="f"><span>Valabil până la</span><input type="date" name="expiry" value="${esc(d.expiry)}"></label>
+    <div class="grid2"><label class="f"><span>Nr. document / poliță</span><input type="text" name="number" value="${esc(d.number)}"></label>
+    ${DOC_FIRMA_EMITENT.test(type)?`<label class="f"><span>${/Rovinietă/.test(type)?"Emitent":"Asigurator"}</span><input type="text" name="insurer" value="${esc(d.insurer)}"></label>`:"<div></div>"}</div>
+    <label class="f"><span>Notă</span><input type="text" name="note" value="${esc(d.note)}"></label>`;
+}
+function maintPreview(){
+  const f=$("#df"),box=$("#dfprev");if(!f||!box)return;
+  const g=k=>(f.elements[k]&&f.elements[k].value||"").trim();
+  const v=state.vehicles.find(x=>x.id===g("vid"));
+  const lastKm=Number(g("lastKm"))||0,iKm=Number(g("intervalKm"))||0,iL=Number(g("intervalMonths"))||0,ld=pd(g("lastDate"));
+  const parts=[];
+  if(lastKm&&iKm)parts.push(`la <b>${nf(lastKm+iKm)} km</b>`);
+  if(ld&&iL)parts.push(`până pe <b>${fmt(addMonths(ld,iL))}</b>`);
+  let txt=parts.length?`Următorul: ${parts.join(" sau ")}, ce vine primul.`:"Completează km și intervalul.";
+  if(v&&lastKm&&iKm){const k=kmInfo(v);
+    if(k.rate>0){const est=k.est!=null?k.est:lastKm;const left=lastKm+iKm-est;const luni=Math.max(0,left/k.rate);
+      txt+=`<br>Cu ~${nf(k.rate)} km/lună, alerta vine în <b>${monthLabel(addDays(today(),Math.round(luni*30.4)))}</b> (peste ~${luni<1?"mai puțin de o lună":Math.round(luni)+" "+(Math.round(luni)===1?"lună":"luni")}). Atunci primești și un memento să verifici kilometrajul la bord.`}
+    else txt+=`<br>Ca să estimăm luna, pune la vehicul câți km faci pe lună.`}
+  box.innerHTML=txt;
+}
 function docForm(vid,d,fromScan){
   d=d||{};const types=docTypes();
   if(d.type&&!types.includes(d.type))types.push(d.type);
+  const type=d.type||types[0],v=state.vehicles.find(x=>x.id===vid);
   openSheet(d.id?"Editează document":"Document nou",`<form id="df">
     ${fromScan?`<div class="note">✨ Câmpuri completate automat din poză. Verifică-le înainte să salvezi.</div>`:""}
-    <label class="f"><span>Vehicul</span><select name="vid">${state.vehicles.map(v=>`<option value="${v.id}" ${v.id===vid?"selected":""}>${esc(v.plate)} ${esc(v.model||"")}</option>`).join("")}</select></label>
-    <label class="f"><span>Tip document</span><select name="type">${types.map(t=>`<option ${d.type===t?"selected":""}>${esc(t)}</option>`).join("")}</select></label>
-    <div class="grid2"><label class="f"><span>Data expirării</span><input type="date" name="expiry" value="${esc(d.expiry)}"></label>
-    <label class="f"><span>și/sau la km (ulei, distribuție, revizie)</span><input type="number" inputmode="numeric" name="expiryKm" value="${esc(d.expiryKm)}"></label></div>
-    <div class="grid2"><label class="f"><span>Nr. document / poliță</span><input type="text" name="number" value="${esc(d.number)}"></label>
-    <label class="f"><span>Emitent / asigurator</span><input type="text" name="insurer" value="${esc(d.insurer)}"></label></div>
-    <label class="f"><span>Notă</span><input type="text" name="note" value="${esc(d.note)}"></label>
-    <div class="small muted" style="margin:-4px 0 12px">Pentru ulei / distribuție pune pragul de km din carnetul de service (ex: ultimul schimb + 15.000 km). Poți pune și dată — alerta vine la ce apare primul.</div>
+    <label class="f"><span>Vehicul</span><select name="vid">${state.vehicles.map(x=>`<option value="${x.id}" ${x.id===vid?"selected":""}>${esc(x.plate)} ${esc(x.model||"")}</option>`).join("")}</select></label>
+    <label class="f"><span>Tip document</span><select name="type">${types.map(t=>`<option ${type===t?"selected":""}>${esc(t)}</option>`).join("")}</select></label>
+    <div id="dfx">${docFields(type,d,v)}</div>
     <input type="hidden" name="rid" value="${esc(d.id||"")}"><input type="hidden" name="ovid" value="${esc(vid||"")}">
     <button class="btn full" type="submit">Salvează</button>
     ${d.id?`<button class="btn danger full" type="button" data-act="deld" data-v="${vid}" data-id="${d.id}" style="margin-top:8px">Șterge documentul</button>`:""}
   </form>`);
+  maintPreview();
 }
 
 /* ---------- scanare AI ---------- */
@@ -792,6 +830,11 @@ document.addEventListener("click",async e=>{
   }
 });
 document.addEventListener("change",async e=>{
+  if(e.target.form&&e.target.form.id==="df"&&(e.target.name==="type"||e.target.name==="vid")){
+    const f=e.target.form,v=state.vehicles.find(x=>x.id===f.elements.vid.value);
+    if(e.target.name==="type"){$("#dfx").innerHTML=docFields(e.target.value,{},v)}
+    maintPreview();
+  }
   if(e.target.id==="scanfile"&&e.target.files[0]){
     scanBlob=await shrink(e.target.files[0]);
     $("#scanprev").innerHTML=`<img class="preview" src="${URL.createObjectURL(scanBlob)}" alt="previzualizare">`;
@@ -799,6 +842,7 @@ document.addEventListener("change",async e=>{
   }
 });
 document.addEventListener("input",e=>{
+  if(e.target.form&&e.target.form.id==="df")maintPreview();
   if(e.target.id==="contact"){state.settings.contact=e.target.value;save()}
   if(e.target.id==="company"){state.settings.company=e.target.value;save()}
 });
@@ -815,8 +859,18 @@ document.addEventListener("submit",e=>{
   }
   if(e.target.id==="df"){
     const id=g("rid"),vid=g("vid"),ovid=g("ovid");
-    const d={id:id||uid(),type:g("type"),expiry:g("expiry"),expiryKm:g("expiryKm")?Number(g("expiryKm")):"",number:g("number"),insurer:g("insurer"),note:g("note")};
-    if(!d.expiry&&!d.expiryKm){toast("Pune o dată de expirare sau un prag de km");return}
+    const type=g("type");let d;
+    if(MAINT[type]){
+      const lastKm=g("lastKm")?Number(g("lastKm")):"",iKm=g("intervalKm")?Number(g("intervalKm")):"",iL=g("intervalMonths")?Number(g("intervalMonths")):"",ld=g("lastDate");
+      d={id:id||uid(),type,lastDate:ld,lastKm,intervalKm:iKm,intervalMonths:iL,
+        expiryKm:lastKm!==""&&iKm?lastKm+iKm:"",expiry:pd(ld)&&iL?iso(addMonths(pd(ld),iL)):"",note:g("note")};
+      if(!d.expiry&&!d.expiryKm){toast("Completează km la ultimul schimb sau data");return}
+      const vv=state.vehicles.find(x=>x.id===vid);
+      if(vv&&lastKm!==""&&!vv.km){vv.kmReadings=(vv.kmReadings||[]).concat({date:ld||iso(today()),km:lastKm});vv.km=lastKm;vv.kmDate=ld||iso(today())}
+    }else{
+      d={id:id||uid(),type,expiry:g("expiry"),expiryKm:"",number:g("number"),insurer:g("insurer"),note:g("note")};
+      if(!d.expiry){toast("Pune data până la care e valabil");return}
+    }
     if(id&&ovid){const ov=state.vehicles.find(x=>x.id===ovid);if(ov)ov.docs=ov.docs.filter(x=>x.id!==id)}
     const v=state.vehicles.find(x=>x.id===vid);v.docs=(v.docs||[]).filter(x=>x.id!==d.id).concat(d);
     save();closeSheet();ui.tab="vehicul";ui.vid=v.id;render();toast("Salvat ✓");
