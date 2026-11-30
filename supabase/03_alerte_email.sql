@@ -44,3 +44,7 @@ revoke all on function public._autolazi_verifica() from public, anon, authentica
 -- autolazi_abonamentul_meu(): planul plătit și data expirării, pentru aplicație
 -- Vault: stripe_webhook_secret_test (sandbox) / stripe_webhook_secret_live (de adăugat la trecerea pe live)
 -- Funcții: autolazi-scan, autolazi-plata, aplicatii-stripe-webhook
+
+-- 30.11.2026: trimiterea facturilor emise de integrarea Oblio–Stripe
+alter table public.app_payments add column if not exists stripe_charge_id text, add column if not exists invoice_sent_at timestamptz;
+-- select cron.schedule('aplicatii-facturi-oblio', '*/5 * * * *', $$select net.http_get('https://ukyrcbgwecsgnkuheidz.supabase.co/functions/v1/aplicatii-facturi-oblio?t='||public._autolazi_cron_token(), timeout_milliseconds:=30000)$$);
