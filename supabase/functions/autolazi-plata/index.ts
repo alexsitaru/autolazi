@@ -17,7 +17,6 @@ const CORS = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...CORS, "Content-Type": "application/json" } });
-const clip = (s: unknown, n: number) => String(s ?? "").trim().slice(0, n);
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
@@ -37,19 +36,6 @@ Deno.serve(async (req) => {
   const p = PRETURI[plan];
   if (!p) return json({ error: "Plan necunoscut" }, 400);
 
-  // datele pentru factură
-  const b = body?.billing ?? {};
-  const billing = {
-    tip: b.tip === "pj" ? "pj" : "pf",
-    nume: clip(b.nume, 120),
-    cui: clip(b.cui, 20).toUpperCase().replace(/\s/g, ""),
-    judet: clip(b.judet, 40),
-    oras: clip(b.oras, 60),
-    adresa: clip(b.adresa, 150),
-  };
-  if (!billing.nume) return json({ error: "Completează numele pentru factură." }, 400);
-  if (billing.tip === "pj" && !billing.cui) return json({ error: "Completează CUI-ul firmei." }, 400);
-
   const amount = p[period];
   const label = `AutoLaZi ${p.nume} – ${period === "an" ? "1 an" : "1 lună"}`;
   const f = new URLSearchParams();
@@ -59,6 +45,10 @@ Deno.serve(async (req) => {
   f.set("cancel_url", `${APP_URL}/?plata=anulat`);
   f.set("client_reference_id", u.user.id);
   if (u.user.email) f.set("customer_email", u.user.email);
+  // datele pentru factură se cer pe pagina Stripe; Oblio le preia de acolo și emite factura
+  f.set("billing_address_collection", "required");
+  f.set("customer_creation", "always");
+  f.set("tax_id_collection[enabled]", "true");
   f.set("line_items[0][quantity]", "1");
   f.set("line_items[0][price_data][currency]", "ron");
   f.set("line_items[0][price_data][unit_amount]", String(amount));
@@ -68,7 +58,6 @@ Deno.serve(async (req) => {
   f.set("metadata[period]", period);
   f.set("metadata[user_id]", u.user.id);
   f.set("metadata[label]", label);
-  f.set("metadata[billing]", JSON.stringify(billing).slice(0, 500));
   f.set("payment_intent_data[description]", label);
 
   const r = await fetch("https://api.stripe.com/v1/checkout/sessions", {

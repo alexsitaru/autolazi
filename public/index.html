@@ -415,27 +415,19 @@ async function pushOff(){
   refreshPushBox();
 }
 function buySheet(plan,period){
-  const p=PLANS[plan],b=state.settings.billing||{};
+  const p=PLANS[plan];
   const price=period==="an"?p.py.replace("sau ",""):p.pm;
   openSheet("Cumpără "+p.name,`<form id="payf"><input type="hidden" name="plan" value="${plan}"><input type="hidden" name="period" value="${period}">
     <div class="note"><b>${esc(p.name)}</b> · ${period==="an"?"1 an":"1 lună"} · <b>${esc(price)}</b><br><span class="small">Plată unică, fără reînnoire automată.</span></div>
-    <div class="small muted" style="margin-bottom:6px">Date pentru factură</div>
-    <div class="chips" style="margin-bottom:12px"><label class="chip"><input type="radio" name="tip" value="pf" ${b.tip!=="pj"?"checked":""}> Persoană fizică</label><label class="chip"><input type="radio" name="tip" value="pj" ${b.tip==="pj"?"checked":""}> Firmă</label></div>
-    <label class="f"><span>Nume și prenume / Denumirea firmei *</span><input type="text" name="nume" required value="${esc(b.nume||state.settings.company||"")}"></label>
-    <label class="f"><span>CUI (doar pentru firmă)</span><input type="text" name="cui" value="${esc(b.cui||"")}" placeholder="ex: 12345678 sau RO12345678"></label>
-    <div class="grid2"><label class="f"><span>Județ</span><input type="text" name="judet" value="${esc(b.judet||"")}"></label><label class="f"><span>Oraș</span><input type="text" name="oras" value="${esc(b.oras||"")}"></label></div>
-    <label class="f"><span>Adresă</span><input type="text" name="adresa" value="${esc(b.adresa||"")}"></label>
+    <div class="small muted" style="margin:4px 0 12px">Pe pagina de plată completezi numele și adresa pentru factură. Dacă plătești pe firmă, bifează „Cumpăr ca firmă” și trece denumirea și CUI-ul. Factura se emite automat.</div>
     <button class="btn full" type="submit" id="paybtn">Plătește cu cardul</button>
     <div id="paymsg" class="small" style="margin-top:8px;color:var(--exp)"></div></form>`);
 }
 async function startPay(f){
   const g=k=>String(f.get(k)||"").trim();
-  const billing={tip:g("tip")||"pf",nume:g("nume"),cui:g("cui"),judet:g("judet"),oras:g("oras"),adresa:g("adresa")};
-  if(billing.tip==="pj"&&!billing.cui){$("#paymsg").textContent="Completează CUI-ul firmei.";return}
-  state.settings.billing=billing;save();
   const btn=$("#paybtn");btn.disabled=true;btn.innerHTML=`<span class="spin"></span> Te ducem la plată…`;
   try{
-    const {data,error}=await sb.functions.invoke("autolazi-plata",{body:{plan:g("plan"),period:g("period"),billing}});
+    const {data,error}=await sb.functions.invoke("autolazi-plata",{body:{plan:g("plan"),period:g("period")}});
     if(error){let j=null;try{j=await error.context.json()}catch(e){}throw new Error((j&&j.error)||error.message)}
     if(data&&data.url){location.href=data.url;return}
     throw new Error("Nu am primit linkul de plată.");
