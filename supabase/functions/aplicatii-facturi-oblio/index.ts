@@ -1,12 +1,15 @@
 // Aplicații Utile – trimite clientului factura emisă de integrarea Oblio–Stripe.
 // NU emite facturi: doar caută în Oblio factura care are în mențiuni „Comanda Stripe #<id plată>”
-// și trimite linkul pe e-mail. Rulează la câteva minute (pg_cron), protejată cu token.
+// și îi salvează linkul. Factura o trimite pe e-mail Oblio („Trimite email la generare factura”).
+// E-mailul nostru cu factura e OPRIT implicit (ca să nu vină de două ori); se pornește cu secretul FACTURI_EMAIL=1.
+// Rulează la câteva minute (pg_cron), protejată cu token.
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
 const RESEND_KEY = Deno.env.get("RESEND_API_KEY") ?? "";
 const STRIPE_KEY = Deno.env.get("STRIPE_SECRET_KEY") ?? "";
 const OBLIO_EMAIL = Deno.env.get("OBLIO_EMAIL") ?? "";
 const OBLIO_SECRET = Deno.env.get("OBLIO_SECRET") ?? "";
+const TRIMITE_EMAIL = Deno.env.get("FACTURI_EMAIL") === "1";
 
 // aceleași aplicații ca în aplicatii-stripe-webhook
 const APPS: Record<string, { nume: string; url: string; from: string; icon: string; culoare: string }> = {
@@ -59,6 +62,10 @@ Deno.serve(async (req) => {
       if (!charge) continue;
       const f = facturi.find(x => String(x.mentions ?? "").includes(charge!));
       if (!f) continue; // Oblio n-a emis-o încă; încercăm la următoarea rulare
+      if (!TRIMITE_EMAIL) {
+        await sb.from("app_payments").update({ invoice_series: f.seriesName, invoice_number: f.number, invoice_link: f.link, invoice_sent_at: new Date().toISOString(), invoice_error: "trimisă de Oblio" }).eq("stripe_session_id", p.stripe_session_id);
+        trimise++; continue;
+      }
       if (!email) email = (await stripeCharge(p.stripe_session_id)).email;
       const to = email || f.client?.email || "";
       if (!to || !RESEND_KEY) continue;
@@ -79,5 +86,5 @@ Deno.serve(async (req) => {
       trimise++;
     } catch (e) { console.error("factura", p.stripe_session_id, String(e)); }
   }
-  return new Response(`trimise ${trimise}`);
+  return new Response(`facturi gasite ${trimise}`);
 });
