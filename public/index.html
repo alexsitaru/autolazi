@@ -647,10 +647,10 @@ function scanSheet(vid){
     <div id="scanmsg" class="small muted" style="margin-top:8px"></div>${manualBtn}`);
 }
 async function shrink(file){
-  try{const img=await createImageBitmap(file);const s=Math.min(1,1600/Math.max(img.width,img.height));
+  try{const img=await createImageBitmap(file);const s=Math.min(1,2000/Math.max(img.width,img.height));
     const c=document.createElement("canvas");c.width=Math.round(img.width*s);c.height=Math.round(img.height*s);
     c.getContext("2d").drawImage(img,0,0,c.width,c.height);
-    return await new Promise(r=>c.toBlob(b=>r(b||file),"image/jpeg",.85));}catch(e){return file}
+    return await new Promise(r=>c.toBlob(b=>r(b||file),"image/jpeg",.9));}catch(e){return file}
 }
 async function runScan(){
   const btn=$("#scango"),msg=$("#scanmsg");
