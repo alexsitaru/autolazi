@@ -150,7 +150,7 @@ let ui = {tab:"termene", filter:null, vid:null};
 let storeMode = "loading"; // cloud | local | memory | loading
 let ref = null;
 
-function blank(){return {plan:"business",vehicles:[],settings:{thresholds:[30,14,7,2],contact:"",company:""}}}
+function blank(){return {plan:"free",vehicles:[],settings:{thresholds:[30,14,7,2],contact:"",company:""}}}
 function uid(){return Math.random().toString(36).slice(2,10)+Date.now().toString(36).slice(-4)}
 const esc = s => String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const $ = s => document.querySelector(s);
@@ -335,7 +335,7 @@ async function logout(){
   sbUser=null;state=blank();storeMode="anon";ui.tab="termene";render();
 }
 function useLocal(){
-  try{const raw=localStorage.getItem("alertaflota");if(raw)state=Object.assign(blank(),JSON.parse(raw));localStorage.setItem("alertaflota_t","1");storeMode="local"}
+  try{const raw=localStorage.getItem("alertaflota");if(raw){state=Object.assign(blank(),JSON.parse(raw));state.plan="free"}localStorage.setItem("alertaflota_t","1");storeMode="local"}
   catch(e){storeMode="memory"}
 }
 
@@ -364,7 +364,7 @@ function render(){
   $("#planPill").style.display=storeMode==="anon"?"none":"";
   if(storeMode==="anon"){$("#fab").style.display="none";$("#app").innerHTML=vLogin();return}
   if(storeMode==="loading"){$("#app").innerHTML=`<div class="empty muted">Se încarcă datele…</div>`;return}
-  const banner=(storeMode==="local"||storeMode==="memory")?`<div class="note warn" style="margin-top:12px">🧪 <b>Versiune de test.</b> Datele rămân doar pe acest telefon / browser. ${storeMode==="memory"?"Browserul nu permite salvarea — datele se pierd la închidere.":"Fă din când în când „Copiază backup” din Setări."}${sb?`<div style="margin-top:8px"><button class="btn sec" data-act="gotologin">Fă-ți cont gratuit și păstrează datele</button></div>`:""}</div>`:"";
+  const banner=(storeMode==="local"||storeMode==="memory")?`<div class="note warn" style="margin-top:12px">📱 <b>Folosești aplicația fără cont.</b> Datele rămân doar pe acest telefon / browser și nu primești alerte pe e-mail. ${storeMode==="memory"?"Browserul nu permite salvarea — datele se pierd la închidere.":"Fă din când în când „Copiază backup” din Setări."}${sb?`<div style="margin-top:8px"><button class="btn sec" data-act="gotologin">Fă-ți cont gratuit și păstrează datele</button></div>`:""}</div>`:"";
   const offBanner=storeMode==="offline"?`<div class="note warn" style="margin-top:12px">📴 <b>Fără internet.</b> Vezi ultima versiune salvată pe telefon. Modificările nu se salvează până revine conexiunea.</div>`:"";
   const f0={termene:vTermene,vehicule:vVehicule,vehicul:vVehicul,alerte:vAlerte,setari:vSetari}[ui.tab]||vTermene;
   setTimeout(()=>{if(ui.tab==="alerte")refreshPushBox()},0);
@@ -562,12 +562,12 @@ let lastMsgs=[];
 
 function vSetari(){
   const acct=storeMode==="supa"&&sbUser?`<h2>Contul tău</h2><div class="card"><div class="row"><div class="grow small">Intrat ca <b>${esc(sbUser.email||"")}</b></div><button class="btn sec" data-act="logout">Ieși din cont</button></div></div>`:"";
-  const modeTxt={supa:"✅ Datele sunt salvate în contul tău și le vezi pe orice telefon sau calculator.",offline:"📴 Fără internet: vezi ultima copie salvată pe telefon.",cloud:"✅ Datele se salvează în contul tău Claude și le regăsești pe orice dispozitiv.",local:"Versiune de test: datele se salvează doar în acest browser, pe acest dispozitiv. Conturile cu sincronizare vin în versiunea următoare.",memory:"⚠️ Datele NU se salvează — se pierd la închiderea paginii."}[storeMode];
+  const modeTxt={supa:"✅ Datele sunt salvate în contul tău și le vezi pe orice telefon sau calculator.",offline:"📴 Fără internet: vezi ultima copie salvată pe telefon.",cloud:"✅ Datele se salvează în contul tău Claude și le regăsești pe orice dispozitiv.",local:"Fără cont: datele se salvează doar în acest browser, pe acest dispozitiv. Fă-ți cont gratuit ca să le ai pe orice telefon și să primești alerte.",memory:"⚠️ Datele NU se salvează — se pierd la închiderea paginii."}[storeMode];
   const supa=storeMode==="supa";
   const subTxt=supa&&sbSub&&sbSub.valid_until?`<div class="note">✅ Ai <b>${esc(PLANS[sbSub.plan]?PLANS[sbSub.plan].name:sbSub.plan)}</b> plătit până pe <b>${fmt(new Date(sbSub.valid_until))}</b>.${new Date(sbSub.valid_until)<new Date()?" (expirat)":""}</div>`:"";
   return `${acct}<h2>Planuri și prețuri</h2>
-  <div class="card">${subTxt}<div class="small muted" style="margin-bottom:8px">${supa?(sbSub&&sbSub.valid_until?"Poți prelungi sau schimba planul oricând. Plata e unică, fără abonament automat: alegi tu când reînnoiești.":"În perioada de test ai acces complet, gratuit. Poți cumpăra deja un plan; plata e unică, fără reînnoire automată."):"În versiunea de test poți încerca orice plan gratuit — apasă pe unul ca să vezi ce primește:"}</div>
-    ${Object.entries(PLANS).map(([k,p])=>`<div class="item plan" ${supa?"":`data-act="plan" data-k="${k}"`} style="${state.plan===k?"border-color:var(--brand2);border-width:2px;":""}${supa?"cursor:default":""}">
+  <div class="card">${subTxt}<div class="small muted" style="margin-bottom:8px">${supa?(sbSub&&sbSub.valid_until?"Poți prelungi sau schimba planul oricând. Plata e unică, fără abonament automat: alegi tu când reînnoiești.":"Planul Free e gratuit pentru o mașină. Pentru mai multe mașini alegi un plan; plata e unică, fără reînnoire automată."):"Fără cont ai planul Free (o mașină). Fă-ți cont ca să poți cumpăra un plan:"}</div>
+    ${Object.entries(PLANS).map(([k,p])=>`<div class="item plan" style="${state.plan===k?"border-color:var(--brand2);border-width:2px;":""}cursor:default">
       <div class="grow"><div class="row" style="align-items:baseline"><div class="t grow">${p.name}</div><div style="text-align:right"><b>${p.pm}</b>${p.py?`<div class="small muted">${p.py}</div>`:""}</div></div>
       <div class="s">${esc(p.desc)}</div>
       ${supa&&k!=="free"?`<div class="btns" style="margin-top:8px"><button class="btn sec" data-act="buy" data-k="${k}" data-p="luna">1 lună · ${p.pm.replace("/lună","")}</button><button class="btn" data-act="buy" data-k="${k}" data-p="an">1 an · ${p.py.replace("sau ","").replace("/an","")}</button></div>`:""}
@@ -581,7 +581,7 @@ function vSetari(){
   <h2>Date</h2>
   <div class="card"><div class="small">${modeTxt}</div>
     <div class="btns"><button class="btn sec" data-act="export">Copiază backup</button><button class="btn sec" data-act="import">Importă backup</button><button class="btn sec" data-act="demo">Flotă demo</button><button class="btn danger" data-act="reset">Șterge tot</button></div></div>
-  <p class="muted small" style="text-align:center;margin-top:20px">AutoLaZi · versiune de test<br>parte din <a href="https://aplicatii-utile.ro">aplicatii-utile.ro</a> · ASE FOOTBALL MANAGEMENT SRL</p>`;
+  <p class="muted small" style="text-align:center;margin-top:20px">AutoLaZi<br>parte din <a href="https://aplicatii-utile.ro">aplicatii-utile.ro</a> · ASE FOOTBALL MANAGEMENT SRL</p>`;
 }
 
 /* ---------- formulare ---------- */
@@ -770,7 +770,7 @@ document.addEventListener("click",async e=>{
     case "pushon":pushOn();break;
     case "pushoff":pushOff();break;
     case "buy":if(storeMode!=="supa"){toast("Intră în cont ca să cumperi un plan.");break}buySheet(el.dataset.k,el.dataset.p);break;
-    case "plan":if(storeMode==="supa"||storeMode==="offline"){toast("Planurile plătite se activează în curând. Acum ai acces complet gratuit.");break}state.plan=el.dataset.k;save();render();break;
+    case "plan":break;
     case "signup":{const v=loginVals();if(!v.email||v.pass.length<6){loginMsg("Scrie e-mailul și o parolă de minim 6 caractere.");break}
       loginMsg("Se creează contul…",true);
       const {data,error}=await sb.auth.signUp({email:v.email,password:v.pass,options:{emailRedirectTo:location.origin}});

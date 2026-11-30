@@ -48,3 +48,5 @@ revoke all on function public._autolazi_verifica() from public, anon, authentica
 -- 30.11.2026: trimiterea facturilor emise de integrarea Oblio–Stripe
 alter table public.app_payments add column if not exists stripe_charge_id text, add column if not exists invoice_sent_at timestamptz;
 -- select cron.schedule('aplicatii-facturi-oblio', '*/5 * * * *', $$select net.http_get('https://ukyrcbgwecsgnkuheidz.supabase.co/functions/v1/aplicatii-facturi-oblio?t='||public._autolazi_cron_token(), timeout_milliseconds:=30000)$$);
+
+-- 30.11.2026 LANSARE: planul implicit devine 'free' (_autolazi_plan); peste limită se pot edita mașinile existente, dar nu se adaugă altele (_autolazi_verifica).
